@@ -11,6 +11,8 @@ Coins and networks on the Blokbay payment page: USDT and USDC on Ethereum, BNB S
 4. Back in Blokbay set the webhook URL shown in the module page (`https://your-shop/module/blokbay/webhook`) and press **Send a test event** (answer `pong`).
 5. Try a small real order. Cart currency: USD, EUR, GBP, CHF, JPY, CAD, AUD, SGD, HKD or AED; the customer pays in crypto at the current exchange rate. For other currencies the option is hidden and the module page shows a notice.
 
+With Composer, from the shop root: `composer require blokbay/prestashop-payment` (installs into `modules/blokbay`), then install the module in Module Manager and continue from step 2.
+
 ## How it works
 The customer chooses **Pay with crypto**. The module creates the order with the state *Awaiting crypto payment (Blokbay)*, creates the payment (`POST /api/v1/payments`, idempotent) and redirects to the Blokbay payment page. The signed webhook `payment.paid` (HMAC SHA-256, constant time, 5 minute tolerance, public key checked, amount checked) moves the order to *Payment accepted* and saves the transaction; `payment.expired` moves an awaiting order to *Canceled*.
 
