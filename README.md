@@ -1,5 +1,7 @@
 # Blokbay crypto payments for PrestaShop (1.7.6 to 9.x)
 
+> **Decentralized crypto payment gateway** by [Blokbay](https://blokbay.com/crypto-payment-gateway): non-custodial, each payment is settled on the blockchain and goes straight to your own wallet, never to a Blokbay wallet. The 1% fee is withheld in the same transaction.
+
 Accept USDT, USDC, ETH, BTC and SOL. Funds go from the buyer straight to your wallet; Blokbay withholds 1% of each payment, no monthly fee. Full guide: `docs/readme_en.pdf`.
 
 Coins and networks on the Blokbay payment page: USDT and USDC on Ethereum, BNB Smart Chain, Arbitrum, Polygon and Solana; USDC on Base; ETH on Ethereum, Base and Arbitrum; SOL on Solana; Bitcoin from the equivalent of 100 USD. The customer pays from a connected wallet, or by address and QR code from any wallet or exchange, and can change coin and network before paying.
