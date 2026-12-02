@@ -8,9 +8,9 @@ Coins and networks on the Blokbay payment page: USDT and USDC on Ethereum, BNB S
 
 ## Install
 1. Back office > Modules > Module Manager > **Upload a module** > `blokbay-prestashop.zip` (the folder inside is `blokbay`).
-2. Blokbay dashboard > **Payments on your site**: create the **secret key** (shown once), copy the **public key** and the **webhook signing secret**.
-3. Module **Configure**: paste the three values and save.
-4. Back in Blokbay set the webhook URL shown in the module page (`https://your-shop/module/blokbay/webhook`) and press **Send a test event** (answer `pong`).
+2. Module **Configure** > **Connect with Blokbay**: sign in to Blokbay, confirm your wallet and come back; keys and webhook are set up for you (or start with just a wallet address and an email). Done: skip to step 5. To set the keys by hand instead:
+3. Blokbay dashboard > **Payments on your site**: create the **secret key** (shown once), copy the **public key** and the **webhook signing secret**.
+4. Module **Configure** > Advanced settings: paste the three values and save. Back in Blokbay set the webhook URL shown in the module page (`https://your-shop/module/blokbay/webhook`) and press **Send a test event** (answer `pong`).
 5. Try a small real order. Cart currency: USD, EUR, GBP, CHF, JPY, CAD, AUD, SGD, HKD or AED; the customer pays in crypto at the current exchange rate. For other currencies the option is hidden and the module page shows a notice.
 
 With Composer, from the shop root: `composer require blokbay/prestashop-payment` (installs into `modules/blokbay`), then install the module in Module Manager and continue from step 2.
@@ -19,6 +19,7 @@ With Composer, from the shop root: `composer require blokbay/prestashop-payment`
 The customer chooses **Pay with crypto**. The module creates the order with the state *Awaiting crypto payment (Blokbay)*, creates the payment (`POST /api/v1/payments`, idempotent) and redirects to the Blokbay payment page. The signed webhook `payment.paid` (HMAC SHA-256, constant time, 5 minute tolerance, public key checked, amount checked) moves the order to *Payment accepted* and saves the transaction; `payment.expired` moves an awaiting order to *Canceled*.
 
 ## Changelog
+- 1.3.0: "Connect with Blokbay" in one click (sign in, confirm the wallet, keys and webhook set up for you), wallet-only start with an email, status panel (keys, wallet, payment notifications, last payment), only the coins the account can receive at checkout, help for who has no wallet. Saved keys keep working.
 - 1.2.0: updated texts (USDT, USDC, ETH, BTC and SOL; payment from a wallet or an exchange). No change to how the module works.
 - 1.1.0: shop currencies USD, EUR, GBP, CHF, JPY, CAD, AUD, SGD, HKD and AED.
 

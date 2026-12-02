@@ -12,6 +12,7 @@ if (!defined('_PS_VERSION_')) {
 }
 
 require_once __DIR__ . '/classes/BlokbayApi.php';
+require_once __DIR__ . '/classes/BlokbayConnect.php';
 
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 
@@ -23,11 +24,14 @@ class Blokbay extends PaymentModule
 {
     public const CONF = ['BLOKBAY_SECRET_KEY', 'BLOKBAY_PUBLIC_KEY', 'BLOKBAY_WEBHOOK_SECRET', 'BLOKBAY_BASE_URL'];
 
+    /** Settings of the one-click connection (state of the request, connected account, last signed event, coins, server switch). */
+    public const CONNECT_CONF = ['BLOKBAY_CONNECT_STATE', 'BLOKBAY_CONNECTED', 'BLOKBAY_WEBHOOK_SEEN', 'BLOKBAY_COINS', 'BLOKBAY_CONNECT_STATUS'];
+
     public function __construct()
     {
         $this->name = 'blokbay';
         $this->tab = 'payments_gateways';
-        $this->version = '1.2.0';
+        $this->version = '1.3.0';
         $this->author = 'Blokbay';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -52,7 +56,7 @@ class Blokbay extends PaymentModule
 
     public function uninstall()
     {
-        foreach (self::CONF as $key) {
+        foreach (array_merge(self::CONF, self::CONNECT_CONF) as $key) {
             Configuration::deleteByName($key);
         }
         Configuration::deleteByName('BLOKBAY_SHOP_UID');
@@ -143,7 +147,7 @@ class Blokbay extends PaymentModule
         $option = new PaymentOption();
         $option->setModuleName($this->name)
             ->setCallToActionText($this->l('Pay with crypto'))
-            ->setAdditionalInformation($this->l('Pay in crypto: USDT, USDC, ETH, BTC or SOL, from your wallet or an exchange'))
+            ->setAdditionalInformation(BlokbayConnect::onlyMyCoins($this->l('Pay in crypto: USDT, USDC, ETH, BTC or SOL, from your wallet or an exchange'), $this->coins()))
             ->setAction($this->context->link->getModuleLink($this->name, 'redirect', [], true));
 
         return [$option];
@@ -187,8 +191,170 @@ class Blokbay extends PaymentModule
         return sprintf($this->l('Blokbay accepts prices in %s. The default currency of this shop is %s: the crypto payment option stays hidden for carts in that currency.'), implode(', ', array_keys(BlokbayApi::CURRENCIES)), $default->iso_code);
     }
 
+    /**
+     * Coins the Blokbay account can receive, saved by the status panel (empty until the settings page is opened).
+     *
+     * @return array
+     */
+    public function coins()
+    {
+        $coins = json_decode((string) Configuration::get('BLOKBAY_COINS'), true);
+
+        return is_array($coins) ? $coins : [];
+    }
+
+    /**
+     * Remembers that a signed event arrived (called by the webhook controller).
+     */
+    public function webhookSeen()
+    {
+        Configuration::updateValue('BLOKBAY_WEBHOOK_SEEN', (string) time());
+    }
+
+    /**
+     * One-click connection helper in the language of the employee.
+     *
+     * @return BlokbayConnect
+     */
+    public function connect()
+    {
+        return new BlokbayConnect((string) Configuration::get('BLOKBAY_BASE_URL'), (string) Language::getIsoById((int) $this->context->employee->id_lang));
+    }
+
+    private function configureUrl(array $params = [])
+    {
+        return $this->context->link->getAdminLink('AdminModules', true, [], array_merge(['configure' => $this->name], $params));
+    }
+
+    private function siteUrl()
+    {
+        return rtrim((string) $this->context->shop->getBaseURL(true), '/');
+    }
+
+    private function siteHost()
+    {
+        $parts = parse_url($this->siteUrl());
+
+        return (isset($parts['host']) ? $parts['host'] : '') . (isset($parts['port']) ? ':' . $parts['port'] : '');
+    }
+
+    /**
+     * Server switch of the connection, kept 6 hours when on and 15 minutes when off or unreachable.
+     *
+     * @return array connect, express
+     */
+    private function connectStatus(BlokbayConnect $connect)
+    {
+        $cached = json_decode((string) Configuration::get('BLOKBAY_CONNECT_STATUS'), true);
+        if (is_array($cached) && isset($cached['base'], $cached['t']) && $cached['base'] === $connect->base()
+            && (int) $cached['t'] > time() - (!empty($cached['connect']) ? 21600 : 900)) {
+            return $cached;
+        }
+        $status = $connect->status() + ['base' => $connect->base(), 't' => time()];
+        Configuration::updateValue('BLOKBAY_CONNECT_STATUS', json_encode($status));
+
+        return $status;
+    }
+
+    private function saveKeys(array $keys, $via)
+    {
+        Configuration::updateValue('BLOKBAY_SECRET_KEY', $keys['secret_key']);
+        Configuration::updateValue('BLOKBAY_PUBLIC_KEY', $keys['public_key']);
+        Configuration::updateValue('BLOKBAY_WEBHOOK_SECRET', $keys['webhook_secret']);
+        Configuration::updateValue('BLOKBAY_CONNECTED', json_encode(['email' => $keys['email'], 'via' => $via, 'time' => time()]));
+        Configuration::deleteByName('BLOKBAY_WEBHOOK_SEEN');
+    }
+
+    private function back($result)
+    {
+        Tools::redirectAdmin($this->configureUrl(['blokbay_connect' => $result]));
+        exit;
+    }
+
+    /**
+     * Start, return and wallet-only actions of the one-click connection (all on the configuration page, protected by its token).
+     */
+    private function connectActions(BlokbayConnect $connect)
+    {
+        $action = (string) Tools::getValue('blokbay_action');
+        if ($action === 'start') {
+            $state = BlokbayConnect::newState() + ['employee' => (int) $this->context->employee->id];
+            Configuration::updateValue('BLOKBAY_CONNECT_STATE', json_encode($state));
+            Tools::redirect($connect->connectUrl([
+                'site' => $this->siteUrl(),
+                'return' => $this->configureUrl(['blokbay_action' => 'finish']),
+                'webhook' => $this->context->link->getModuleLink($this->name, 'webhook', [], true),
+                'platform' => 'prestashop',
+                'state' => $state['state'],
+                'verifier' => $state['verifier'],
+            ]));
+            exit;
+        }
+        if ($action === 'finish') {
+            $saved = json_decode((string) Configuration::get('BLOKBAY_CONNECT_STATE'), true);
+            Configuration::deleteByName('BLOKBAY_CONNECT_STATE');
+            if (is_array($saved) && (int) (isset($saved['employee']) ? $saved['employee'] : 0) !== (int) $this->context->employee->id) {
+                $saved = null;
+            }
+            $check = BlokbayConnect::checkReturn($saved, (string) Tools::getValue('state'), (string) Tools::getValue('code'), (string) Tools::getValue('error'));
+            if ($check !== 'ok') {
+                $this->back($check);
+            }
+            $res = $connect->token((string) Tools::getValue('code'), (string) $saved['verifier']);
+            if (empty($res['secret_key'])) {
+                $this->back('failed');
+            }
+            $this->saveKeys($res, 'connect');
+            $this->back('connected');
+        }
+        if ($action === 'express' && Tools::isSubmit('blokbay_wallet')) {
+            $res = $connect->express([
+                'site' => $this->siteUrl(),
+                'email' => (string) Tools::getValue('blokbay_email'),
+                'wallet' => (string) Tools::getValue('blokbay_wallet'),
+                'platform' => 'prestashop',
+                'webhook' => $this->context->link->getModuleLink($this->name, 'webhook', [], true),
+            ]);
+            if (empty($res['secret_key'])) {
+                $this->back(isset($res['error']) ? $res['error'] : 'failed');
+            }
+            $this->saveKeys($res, 'express');
+            $this->back('activated');
+        }
+    }
+
+    /**
+     * Status panel and "Connect with Blokbay" box shown above the manual keys.
+     *
+     * @return string
+     */
+    private function connectHtml(BlokbayConnect $connect)
+    {
+        $status = $this->connectStatus($connect);
+        $sk = (string) Configuration::get('BLOKBAY_SECRET_KEY');
+        $start = $this->configureUrl(['blokbay_action' => 'start']);
+        $html = '';
+        if ($sk !== '') {
+            $acc = $connect->account($sk);
+            if (isset($acc['_code']) && 200 === (int) $acc['_code']) {
+                Configuration::updateValue('BLOKBAY_COINS', json_encode(BlokbayConnect::coins($acc)));
+            }
+            $html .= $connect->statusPanel($acc, (int) Configuration::get('BLOKBAY_WEBHOOK_SEEN'), $this->siteHost(), !empty($status['connect']) ? $start : $connect->base() . '/dashboard/gateway#keys');
+        }
+        $info = json_decode((string) Configuration::get('BLOKBAY_CONNECTED'), true);
+        $result = (string) Tools::getValue('blokbay_connect');
+
+        return $html . $connect->box($sk !== '', is_array($info) && !empty($info['email']) ? (string) $info['email'] : '', $status, $start, [
+            'action' => $this->configureUrl(['blokbay_action' => 'express']),
+            'fields' => '',
+            'email' => (string) $this->context->employee->email,
+        ], preg_match('/^[a-z_]{1,20}$/', $result) ? $result : '');
+    }
+
     public function getContent()
     {
+        $connect = $this->connect();
+        $this->connectActions($connect);
         $output = '';
         if (Tools::isSubmit('submitBlokbay')) {
             foreach (self::CONF as $key) {
@@ -207,10 +373,12 @@ class Blokbay extends PaymentModule
         if ($notice !== '') {
             $output .= $this->displayWarning($notice);
         }
+        $output .= $this->connectHtml($connect);
+        list($advancedTitle, $advancedNote) = $connect->advanced();
         $webhook = $this->context->link->getModuleLink($this->name, 'webhook', [], true);
         $form = ['form' => [
-            'legend' => ['title' => $this->l('Blokbay')],
-            'description' => sprintf($this->l('In Blokbay (Payments on your site) set the webhook URL to: %s'), $webhook),
+            'legend' => ['title' => $advancedTitle],
+            'description' => $advancedNote . ' ' . sprintf($this->l('In Blokbay (Payments on your site) set the webhook URL to: %s'), $webhook),
             'input' => [
                 [
                     'type' => 'text',

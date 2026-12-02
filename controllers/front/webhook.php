@@ -49,6 +49,7 @@ class BlokbayWebhookModuleFrontController extends ModuleFrontController
         if ($publicKey && (!isset($event['account']) || $event['account'] !== $publicKey)) {
             return [400, 'other account'];
         }
+        $this->module->webhookSeen();
         if ($event['type'] === 'ping') {
             return [200, 'pong'];
         }
