@@ -1,6 +1,6 @@
 {
     "name": "blokbay/prestashop-payment",
-    "description": "Decentralized crypto payment gateway for PrestaShop: accept USDT, USDC, ETH, BTC and SOL straight to your own wallet.",
+    "description": "Decentralized Crypto Payment Gateway. Decentralized crypto payment gateway for PrestaShop: accept USDT, USDC, ETH, BTC and SOL straight to your own wallet.",
     "type": "prestashop-module",
     "license": "MIT",
     "keywords": [
