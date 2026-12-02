@@ -18,6 +18,14 @@ With Composer, from the shop root: `composer require blokbay/prestashop-payment`
 ## How it works
 The customer chooses **Pay with crypto**. The module creates the order with the state *Awaiting crypto payment (Blokbay)*, creates the payment (`POST /api/v1/payments`, idempotent) and redirects to the Blokbay payment page. The signed webhook `payment.paid` (HMAC SHA-256, constant time, 5 minute tolerance, public key checked, amount checked) moves the order to *Payment accepted* and saves the transaction; `payment.expired` moves an awaiting order to *Canceled*.
 
+## Test mode
+
+In the Blokbay dashboard ([Payments on your site](https://blokbay.com/dashboard/gateway)) turn on Test mode. It is off by default and turns off on its own after 24 hours. While it is on, the payments your site creates are test payments: the payment page says TEST, shows no address or QR code and has a "Simulate payment" button, which sends your site the usual payment.paid webhook with "test": true. No money moves and no fee is charged.
+
+Warning: while test mode is on, real orders on your site can also be marked as paid without any payment. Turn it off before you go back to real sales.
+
+A real payment of 1 USD with USDC on Polygon or Base also stays available, for a few cents of network fee.
+
 ## Changelog
 - 1.3.1: the one-click connection can be finished only by the same browser session of the employee who started it.
 - 1.3.0: "Connect with Blokbay" in one click (sign in, confirm the wallet, keys and webhook set up for you), wallet-only start with an email, status panel (keys, wallet, payment notifications, last payment), only the coins the account can receive at checkout, help for who has no wallet. Saved keys keep working.
