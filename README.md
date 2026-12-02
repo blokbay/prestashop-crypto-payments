@@ -19,6 +19,7 @@ With Composer, from the shop root: `composer require blokbay/prestashop-payment`
 The customer chooses **Pay with crypto**. The module creates the order with the state *Awaiting crypto payment (Blokbay)*, creates the payment (`POST /api/v1/payments`, idempotent) and redirects to the Blokbay payment page. The signed webhook `payment.paid` (HMAC SHA-256, constant time, 5 minute tolerance, public key checked, amount checked) moves the order to *Payment accepted* and saves the transaction; `payment.expired` moves an awaiting order to *Canceled*.
 
 ## Changelog
+- 1.3.1: the one-click connection can be finished only by the same browser session of the employee who started it.
 - 1.3.0: "Connect with Blokbay" in one click (sign in, confirm the wallet, keys and webhook set up for you), wallet-only start with an email, status panel (keys, wallet, payment notifications, last payment), only the coins the account can receive at checkout, help for who has no wallet. Saved keys keep working.
 - 1.2.0: updated texts (USDT, USDC, ETH, BTC and SOL; payment from a wallet or an exchange). No change to how the module works.
 - 1.1.0: shop currencies USD, EUR, GBP, CHF, JPY, CAD, AUD, SGD, HKD and AED.

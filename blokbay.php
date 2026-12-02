@@ -31,7 +31,7 @@ class Blokbay extends PaymentModule
     {
         $this->name = 'blokbay';
         $this->tab = 'payments_gateways';
-        $this->version = '1.3.0';
+        $this->version = '1.3.1';
         $this->author = 'Blokbay';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -272,13 +272,24 @@ class Blokbay extends PaymentModule
     }
 
     /**
+     * Random value kept only in the browser of the employee who starts a connection (HttpOnly; Lax: sent on the return from Blokbay).
+     */
+    private function browserCookie($name, $value, $expires)
+    {
+        setcookie($name, $value, ['expires' => $expires, 'path' => '/', 'secure' => Tools::usingSecureMode(), 'httponly' => true, 'samesite' => 'Lax']);
+    }
+
+    /**
      * Start, return and wallet-only actions of the one-click connection (all on the configuration page, protected by its token).
      */
     private function connectActions(BlokbayConnect $connect)
     {
         $action = (string) Tools::getValue('blokbay_action');
+        $cookie = 'blokbay_cs_blokbay';
         if ($action === 'start') {
-            $state = BlokbayConnect::newState() + ['employee' => (int) $this->context->employee->id];
+            $browser = bin2hex(random_bytes(32));
+            $this->browserCookie($cookie, $browser, time() + 1800);
+            $state = BlokbayConnect::newState() + ['employee' => (int) $this->context->employee->id, 'browser' => hash('sha256', $browser)];
             Configuration::updateValue('BLOKBAY_CONNECT_STATE', json_encode($state));
             Tools::redirect($connect->connectUrl([
                 'site' => $this->siteUrl(),
@@ -296,6 +307,12 @@ class Blokbay extends PaymentModule
             if (is_array($saved) && (int) (isset($saved['employee']) ? $saved['employee'] : 0) !== (int) $this->context->employee->id) {
                 $saved = null;
             }
+            // Only the browser session that started the connection can finish it.
+            $browser = isset($_COOKIE[$cookie]) ? (string) $_COOKIE[$cookie] : '';
+            if (is_array($saved) && ($browser === '' || !hash_equals((string) (isset($saved['browser']) ? $saved['browser'] : ''), hash('sha256', $browser)))) {
+                $saved = null;
+            }
+            $this->browserCookie($cookie, '', 1);
             $check = BlokbayConnect::checkReturn($saved, (string) Tools::getValue('state'), (string) Tools::getValue('code'), (string) Tools::getValue('error'));
             if ($check !== 'ok') {
                 $this->back($check);
