@@ -15,6 +15,9 @@ Coins and networks on the Blokbay payment page: USDT and USDC on Ethereum, BNB S
 
 With Composer, from the shop root: `composer require blokbay/prestashop-payment` (installs into `modules/blokbay`), then install the module in Module Manager and continue from step 2.
 
+## Optional chat button (since 1.4.0)
+Off by default. At the end of the module's configuration page write your @nickname and turn the button on: your store shows a plain link that opens an end-to-end encrypted chat with you on [Blokbay Chat](https://chat.blokbay.com/). You and your customers sign in with a crypto wallet such as MetaMask: no password, no email, no phone number. No script and no request from your site; never on the cart and checkout pages.
+
 ## How it works
 The customer chooses **Pay with crypto**. The module creates the order with the state *Awaiting crypto payment (Blokbay)*, creates the payment (`POST /api/v1/payments`, idempotent) and redirects to the Blokbay payment page. The signed webhook `payment.paid` (HMAC SHA-256, constant time, 5 minute tolerance, public key checked, amount checked) moves the order to *Payment accepted* and saves the transaction; `payment.expired` moves an awaiting order to *Canceled*.
 
@@ -27,6 +30,7 @@ Warning: while test mode is on, real orders on your site can also be marked as p
 A real payment of 1 USD with USDC on Polygon or Base also stays available, for a few cents of network fee.
 
 ## Changelog
+- 1.4.0: optional chat button (Blokbay Chat), off by default. Payments are unchanged.
 - 1.3.1: the one-click connection can be finished only by the same browser session of the employee who started it.
 - 1.3.0: "Connect with Blokbay" in one click (sign in, confirm the wallet, keys and webhook set up for you), wallet-only start with an email, status panel (keys, wallet, payment notifications, last payment), only the coins the account can receive at checkout, help for who has no wallet. Saved keys keep working.
 - 1.2.0: updated texts (USDT, USDC, ETH, BTC and SOL; payment from a wallet or an exchange). No change to how the module works.

@@ -13,6 +13,7 @@ if (!defined('_PS_VERSION_')) {
 
 require_once __DIR__ . '/classes/BlokbayApi.php';
 require_once __DIR__ . '/classes/BlokbayConnect.php';
+require_once __DIR__ . '/classes/BlokbayChat.php';
 
 use PrestaShop\PrestaShop\Core\Payment\PaymentOption;
 
@@ -31,7 +32,7 @@ class Blokbay extends PaymentModule
     {
         $this->name = 'blokbay';
         $this->tab = 'payments_gateways';
-        $this->version = '1.3.1';
+        $this->version = '1.4.0';
         $this->author = 'Blokbay';
         $this->need_instance = 0;
         $this->bootstrap = true;
@@ -60,6 +61,7 @@ class Blokbay extends PaymentModule
             Configuration::deleteByName($key);
         }
         Configuration::deleteByName('BLOKBAY_SHOP_UID');
+        Configuration::deleteByName('BLOKBAY_CHAT');
         Db::getInstance()->execute('DROP TABLE IF EXISTS `' . _DB_PREFIX_ . 'blokbay_payment`');
 
         return parent::uninstall();
@@ -368,10 +370,59 @@ class Blokbay extends PaymentModule
         ], preg_match('/^[a-z_]{1,20}$/', $result) ? $result : '');
     }
 
+    /**
+     * Optional chat button (Blokbay Chat), off by default: saves and shows its settings, separate from the payment settings.
+     * The hook that prints the button is registered only while the button is on.
+     *
+     * @return string
+     */
+    private function chatSettings()
+    {
+        $chat = new BlokbayChat((string) Language::getIsoById((int) $this->context->employee->id_lang));
+        $saved = (string) Configuration::get('BLOKBAY_CHAT');
+        $error = '';
+        $done = Tools::getValue('blokbay_action') === 'chat' && Tools::isSubmit('blokbay_chat');
+        if ($done) {
+            list($options, $error) = $chat->accept(Tools::getValue('blokbay_chat'), $saved);
+            $saved = (string) json_encode($options);
+            Configuration::updateValue('BLOKBAY_CHAT', $saved);
+            if ($options['enabled'] && $options['nickname'] !== '') {
+                $this->registerHook('displayBeforeBodyClosingTag');
+            } else {
+                $this->unregisterHook('displayBeforeBodyClosingTag');
+            }
+        }
+
+        return $chat->settings($saved, [
+            'action' => $this->configureUrl(['blokbay_action' => 'chat']) . '#blokbay-chat',
+            'save' => $this->l('Save'),
+            'done' => $done && $error === '' ? $this->l('Settings saved.') : '',
+            'error' => $error,
+        ]);
+    }
+
+    /**
+     * Prints the chat button at the end of the page, never on the cart and checkout pages nor on the pages of Blokbay modules.
+     *
+     * @return string
+     */
+    public function hookDisplayBeforeBodyClosingTag()
+    {
+        $controller = $this->context->controller;
+        $page = strtolower((isset($controller->php_self) ? (string) $controller->php_self : '') . ' ' . (string) Tools::getValue('module') . ' ' . (string) Tools::getValue('controller'));
+        if (!$this->active || preg_match('/checkout|cart|blokbay|(^| )order(opc|-opc|-?confirmation)?( |$)/', $page)) {
+            return '';
+        }
+        $chat = new BlokbayChat((string) $this->context->language->iso_code);
+
+        return $chat->floating((string) Configuration::get('BLOKBAY_CHAT'));
+    }
+
     public function getContent()
     {
         $connect = $this->connect();
         $this->connectActions($connect);
+        $chat = $this->chatSettings();
         $output = '';
         if (Tools::isSubmit('submitBlokbay')) {
             foreach (self::CONF as $key) {
@@ -432,7 +483,7 @@ class Blokbay extends PaymentModule
             'BLOKBAY_BASE_URL' => (string) Configuration::get('BLOKBAY_BASE_URL') ?: BlokbayApi::DEFAULT_BASE,
         ];
 
-        return $output . $helper->generateForm([$form]);
+        return $output . $helper->generateForm([$form]) . $chat;
     }
 
     /**
